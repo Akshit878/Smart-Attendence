@@ -1,1 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Face Attendance</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script defer src="app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #0d1117; color: #e6edf3; padding: 14px; padding-bottom: 80px; }
+    h1 { font-size: 1.3rem; margin-bottom: 6px; color: #58a6ff; }
+    #status { font-size: 0.85rem; color: #8b949e; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+    .tab { flex: 1; padding: 10px 6px; background: #161b22; border: 1px solid #30363d; color: #c9d1d9; border-radius: 8px; font-weight: 600; font-size: 0.85rem; }
+    .tab.active { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .hidden { display: none; }
+    .cam-wrap { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 3/4; }
+    video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    video { transform: scaleX(-1); }
+    input { width: 100%; padding: 10px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #fff; font-size: 0.95rem; }
+    button.btn { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #238636; color: #fff; font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
+    button.btn.sec { background: #30363d; }
+    button.btn.danger { background: #da3633; padding: 6px 10px; width: auto; font-size: 0.8rem; }
+    .item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #21262d; font-size: 0.9rem; }
+    .badge { background: #238636; color: #fff; padding: 3px 8px; border-radius: 99px; font-size: 0.75rem; }
+    #scanBanner { margin-top: 10px; padding: 10px; border-radius: 8px; background: #0d1117; text-align: center; font-weight: 600; color: #7ee787; min-height: 40px; }
+  </style>
+</head>
+<body>
+  <h1>Face Attendance</h1>
+  <div id="status">Loading AI face models...</div>
 
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('scan')">Scan</button>
+    <button class="tab" onclick="showTab('add')">Add Student</button>
+    <button class="tab" onclick="showTab('records')">Records</button>
+  </div>
+
+  <div id="camCard" class="card">
+    <div class="cam-wrap">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div id="scanSection">
+      <div id="scanBanner">Point camera at student face</div>
+      <button class="btn sec" onclick="toggleScan()" id="scanToggleBtn">Pause Scanner</button>
+    </div>
+    <div id="addSection" class="hidden" style="margin-top:12px;">
+      <input type="text" id="stuName" placeholder="Student Full Name" />
+      <input type="text" id="stuRoll" placeholder="Roll Number / ID" />
+      <button class="btn" onclick="enrollStudent()">Capture Face & Save Student</button>
+    </div>
+  </div>
+
+  <div id="recordsSection" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong>Today's Attendance</strong>
+        <button class="btn" style="width:auto; padding:6px 12px; font-size:0.8rem;" onclick="exportCSV()">Export CSV</button>
+      </div>
+      <div id="attendanceList"></div>
+    </div>
+
+    <div class="card">
+      <strong>Enrolled Students (<span id="stuCount">0</span>)</strong>
+      <div id="studentList" style="margin-top:8px;"></div>
+    </div>
+  </div>
+</body>
+</html>
