@@ -1,6 +1,17 @@
 package com.student.faceattendance;
 
 import android.Manifest;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.webkit.JavascriptInterface;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
@@ -25,5 +36,42 @@ public class MainActivity extends BridgeActivity {
                 runOnUiThread(() -> request.grant(request.getResources()));
             }
         });
+
+        this.bridge.getWebView().addJavascriptInterface(new CsvExporter(), "AndroidExport");
+    }
+
+    private class CsvExporter {
+        @JavascriptInterface
+        public String saveCsv(String fileName, String csv) {
+            String msg;
+            try {
+                byte[] data = csv.getBytes(StandardCharsets.UTF_8);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new Exception("Could not create file");
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        os.write(data);
+                    }
+                    msg = "Saved to Downloads folder: " + fileName;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File out = new File(dir, fileName);
+                    try (FileOutputStream fos = new FileOutputStream(out)) {
+                        fos.write(data);
+                    }
+                    msg = "Saved to: " + out.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                msg = "Export failed: " + e.getMessage();
+            }
+            final String toast = msg;
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, toast, Toast.LENGTH_LONG).show());
+            return msg;
+        }
     }
 }
