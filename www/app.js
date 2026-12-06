@@ -174,15 +174,44 @@ function deleteStudent(id) {
   renderLists();
 }
 
-function exportCSV() {
+async function exportCSV() {
   if (!attendance.length) return alert('No attendance records to export.');
+  const esc = v => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [['Name', 'Roll Number', 'Date', 'Time', 'Status']];
   attendance.forEach(a => rows.push([a.name, a.roll, a.date, a.time, a.status]));
-  const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
+  const csv = '\uFEFF' + rows.map(r => r.map(esc).join(',')).join('\n');
+  const fileName = `attendance_${new Date().toISOString().split('T')[0]}.csv`;
+
+  // Inside the Android app: browser-style downloads don't work in the WebView,
+  // so write the file natively and open the share sheet (Save to Drive/Files, WhatsApp, Gmail...)
+  if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) {
+    try {
+      const Filesystem = Capacitor.registerPlugin('Filesystem');
+      const Share = Capacitor.registerPlugin('Share');
+      await Filesystem.writeFile({
+        path: fileName,
+        data: csv,
+        directory: 'CACHE',
+        encoding: 'utf8'
+      });
+      const { uri } = await Filesystem.getUri({ path: fileName, directory: 'CACHE' });
+      await Share.share({ title: 'Attendance CSV', text: fileName, url: uri, dialogTitle: 'Save or share attendance' });
+    } catch (err) {
+      if (!String(err && err.message).toLowerCase().includes('cancel')) {
+        alert('Export failed: ' + (err && err.message ? err.message : err));
+      }
+    }
+    return;
+  }
+
+  // Normal browser fallback
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `attendance_${new Date().toISOString().split('T')[0]}.csv`;
+  a.download = fileName;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
