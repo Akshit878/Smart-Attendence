@@ -174,33 +174,21 @@ function deleteStudent(id) {
   renderLists();
 }
 
-async function exportCSV() {
-  if (!attendance.length) return alert('No attendance records to export.');
+function exportCSV() {
+  if (!attendance.length) {
+    statusEl.textContent = 'No attendance records to export.';
+    return;
+  }
   const esc = v => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [['Name', 'Roll Number', 'Date', 'Time', 'Status']];
   attendance.forEach(a => rows.push([a.name, a.roll, a.date, a.time, a.status]));
   const csv = '\uFEFF' + rows.map(r => r.map(esc).join(',')).join('\n');
   const fileName = `attendance_${new Date().toISOString().split('T')[0]}.csv`;
 
-  // Inside the Android app: browser-style downloads don't work in the WebView,
-  // so write the file natively and open the share sheet (Save to Drive/Files, WhatsApp, Gmail...)
-  if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) {
-    try {
-      const Filesystem = Capacitor.registerPlugin('Filesystem');
-      const Share = Capacitor.registerPlugin('Share');
-      await Filesystem.writeFile({
-        path: fileName,
-        data: csv,
-        directory: 'CACHE',
-        encoding: 'utf8'
-      });
-      const { uri } = await Filesystem.getUri({ path: fileName, directory: 'CACHE' });
-      await Share.share({ title: 'Attendance CSV', text: fileName, url: uri, dialogTitle: 'Save or share attendance' });
-    } catch (err) {
-      if (!String(err && err.message).toLowerCase().includes('cancel')) {
-        alert('Export failed: ' + (err && err.message ? err.message : err));
-      }
-    }
+  // Inside the Android app: call the native bridge defined in MainActivity.java
+  if (window.AndroidExport) {
+    const result = window.AndroidExport.saveCsv(fileName, csv);
+    statusEl.textContent = result;
     return;
   }
 
