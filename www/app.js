@@ -19,11 +19,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
     ]);
     modelsReady = true;
-    statusEl.textContent = `Ready • ${students.length} student(s) enrolled`;
+    statusEl.textContent = `Ready, ${students.length} student(s) enrolled`;
     renderLists();
     scanLoop();
   } catch (err) {
-    statusEl.textContent = 'Model load error: Check internet connection.';
+    statusEl.textContent = 'Could not load face models. Check your internet connection.';
   }
 });
 
@@ -49,11 +49,17 @@ function showTab(tab) {
   document.getElementById('addSection').classList.toggle('hidden', tab !== 'add');
   document.getElementById('recordsSection').classList.toggle('hidden', tab !== 'records');
   if (tab === 'records') renderLists();
+  updateLens();
+}
+
+function updateLens() {
+  document.getElementById('camWrap').classList.toggle('idle', !(scanning && activeTab === 'scan'));
 }
 
 function toggleScan() {
   scanning = !scanning;
-  document.getElementById('scanToggleBtn').textContent = scanning ? 'Pause Scanner' : 'Resume Scanner';
+  document.getElementById('scanToggleBtn').textContent = scanning ? 'Pause scanner' : 'Resume scanner';
+  updateLens();
 }
 
 async function enrollStudent() {
@@ -146,26 +152,35 @@ function markAttendance(stu) {
   }
 }
 
+function esc(v) {
+  return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function renderLists() {
   const today = new Date().toISOString().split('T')[0];
   const todayLogs = attendance.filter(a => a.date === today);
+  const initial = n => esc((n || '?').trim().charAt(0).toUpperCase());
 
+  document.getElementById('presentCount').textContent = todayLogs.length;
+  document.getElementById('stuTotal').textContent = students.length;
   document.getElementById('attendanceList').innerHTML = todayLogs.length
     ? todayLogs.map(a => `
         <div class="item">
-          <div><strong>${a.name}</strong> <span style="color:#8b949e">(${a.roll})</span><br><small>${a.date} • ${a.time}</small></div>
-          <span class="badge">${a.status}</span>
+          <div class="avatar">${initial(a.name)}</div>
+          <div class="info"><strong>${esc(a.name)}</strong><small>${esc(a.roll)} • ${esc(a.time)}</small></div>
+          <span class="badge">${esc(a.status)}</span>
         </div>`).join('')
-    : '<p style="color:#8b949e; font-size:0.85rem;">No attendance recorded today.</p>';
+    : '<p class="empty">No one has checked in yet. Open the Scan tab to start.</p>';
 
   document.getElementById('stuCount').textContent = students.length;
   document.getElementById('studentList').innerHTML = students.length
     ? students.map(s => `
         <div class="item">
-          <div><strong>${s.name}</strong> <span style="color:#8b949e">(${s.roll})</span></div>
+          <div class="avatar">${initial(s.name)}</div>
+          <div class="info"><strong>${esc(s.name)}</strong><small>${esc(s.roll)}</small></div>
           <button class="btn danger" onclick="deleteStudent('${s.id}')">Delete</button>
         </div>`).join('')
-    : '<p style="color:#8b949e; font-size:0.85rem;">No students enrolled yet.</p>';
+    : '<p class="empty">No students yet. Use Add student to enroll the first one.</p>';
 }
 
 function deleteStudent(id) {
