@@ -2,71 +2,151 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#060914" />
   <title>Face Attendance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet" />
   <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <script defer src="app.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
-    body { background: #0d1117; color: #e6edf3; padding: 14px; padding-bottom: 80px; }
-    h1 { font-size: 1.3rem; margin-bottom: 6px; color: #58a6ff; }
-    #status { font-size: 0.85rem; color: #8b949e; margin-bottom: 12px; }
-    .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
-    .tab { flex: 1; padding: 10px 6px; background: #161b22; border: 1px solid #30363d; color: #c9d1d9; border-radius: 8px; font-weight: 600; font-size: 0.85rem; }
-    .tab.active { background: #1f6feb; border-color: #388bfd; color: #fff; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-    .hidden { display: none; }
-    .cam-wrap { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 3/4; }
-    video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    :root {
+      --bg: #060914; --glass: rgba(18, 24, 48, .62); --line: rgba(120, 150, 255, .16);
+      --text: #e8ecff; --muted: #8791b8; --cyan: #4fe3ff; --violet: #8a7bff; --ok: #5dffb4; --bad: #ff5d7a;
+      --grad: linear-gradient(135deg, var(--cyan), var(--violet));
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; font-family: 'Sora', system-ui, sans-serif; }
+    html, body { background: var(--bg); }
+    body {
+      color: var(--text); min-height: 100vh;
+      padding: calc(env(safe-area-inset-top, 0px) + 18px) 16px calc(env(safe-area-inset-bottom, 0px) + 104px);
+      background:
+        radial-gradient(520px 320px at 90% -4%, rgba(138, 123, 255, .28), transparent 70%),
+        radial-gradient(480px 300px at -10% 18%, rgba(79, 227, 255, .16), transparent 70%),
+        var(--bg);
+      background-attachment: fixed;
+    }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    h1 { font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+    h1 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .pill { display: flex; align-items: center; gap: 8px; max-width: 58%; padding: 8px 12px; border-radius: 99px; background: var(--glass); border: 1px solid var(--line); font-size: .72rem; color: var(--muted); line-height: 1.25; }
+    .pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 2s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+
+    .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 22px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .hidden { display: none !important; }
+
+    /* The scanning lens */
+    .lens { padding: 10px; }
+    .cam-wrap { position: relative; width: 100%; aspect-ratio: 4/5; border-radius: 16px; overflow: hidden; background: #000; }
+    video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     video { transform: scaleX(-1); }
-    input { width: 100%; padding: 10px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #fff; font-size: 0.95rem; }
-    button.btn { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #238636; color: #fff; font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
-    button.btn.sec { background: #30363d; }
-    button.btn.danger { background: #da3633; padding: 6px 10px; width: auto; font-size: 0.8rem; }
-    .item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #21262d; font-size: 0.9rem; }
-    .badge { background: #238636; color: #fff; padding: 3px 8px; border-radius: 99px; font-size: 0.75rem; }
-    #scanBanner { margin-top: 10px; padding: 10px; border-radius: 8px; background: #0d1117; text-align: center; font-weight: 600; color: #7ee787; min-height: 40px; }
+    .cam-wrap::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 52%, rgba(6, 9, 20, .55) 100%); }
+    .cam-wrap::after { content: ""; position: absolute; left: 0; right: 0; height: 90px; top: -90px; z-index: 3; pointer-events: none;
+      background: linear-gradient(to bottom, transparent, rgba(79, 227, 255, .35)); border-bottom: 2px solid var(--cyan);
+      box-shadow: 0 6px 24px rgba(79, 227, 255, .6); animation: sweep 3.4s linear infinite; }
+    .cam-wrap.idle::after { display: none; }
+    @keyframes sweep { to { top: 100%; } }
+    .corner { position: absolute; z-index: 4; width: 28px; height: 28px; border: 3px solid var(--cyan); filter: drop-shadow(0 0 6px var(--cyan)); }
+    .corner.tl { top: 12px; left: 12px; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+    .corner.tr { top: 12px; right: 12px; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+    .corner.bl { bottom: 12px; left: 12px; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+    .corner.br { bottom: 12px; right: 12px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+    canvas { z-index: 5; }
+
+    #scanBanner { margin: 12px 4px 4px; min-height: 46px; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 600; font-size: .92rem; color: var(--cyan); }
+
+    .btn { width: 100%; padding: 14px; border: 0; border-radius: 14px; color: #04101c; font-weight: 700; font-size: .95rem; background: var(--grad); box-shadow: 0 8px 28px rgba(79, 227, 255, .25); transition: transform .12s; }
+    .btn:active { transform: scale(.97); }
+    .btn.sec { background: rgba(120, 150, 255, .12); color: var(--text); box-shadow: none; border: 1px solid var(--line); margin-top: 6px; }
+    .btn.sm { width: auto; padding: 9px 14px; font-size: .78rem; border-radius: 12px; }
+    .btn.danger { background: rgba(255, 93, 122, .14); color: var(--bad); box-shadow: none; width: auto; padding: 7px 12px; font-size: .75rem; border-radius: 10px; }
+
+    #addSection { padding: 18px; margin-top: 14px; }
+    #addSection h2, .sec-title { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
+    #addSection p { font-size: .8rem; color: var(--muted); margin-bottom: 14px; }
+    input { width: 100%; padding: 14px; margin-bottom: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(6, 9, 20, .6); color: var(--text); font-size: .95rem; outline: none; }
+    input::placeholder { color: #5d6790; }
+    input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(79, 227, 255, .15); }
+
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .stat { padding: 16px; }
+    .stat b { display: block; font-size: 2rem; font-weight: 700; letter-spacing: -.03em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .stat small { font-size: .78rem; color: var(--muted); }
+    .panel { padding: 16px; margin-bottom: 14px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .item:first-of-type { border-top: 0; }
+    .avatar { flex: none; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; font-weight: 700; color: #04101c; background: var(--grad); }
+    .info { flex: 1; min-width: 0; font-size: .9rem; }
+    .info strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .info small { color: var(--muted); font-size: .75rem; }
+    .badge { background: rgba(93, 255, 180, .12); color: var(--ok); padding: 5px 10px; border-radius: 99px; font-size: .72rem; font-weight: 600; }
+    .empty { color: var(--muted); font-size: .85rem; padding: 14px 0 6px; }
+
+    nav { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); z-index: 20; display: flex; gap: 4px; padding: 6px; border-radius: 24px; background: rgba(14, 19, 40, .82); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); font-size: .7rem; font-weight: 600; transition: background .2s, color .2s; }
+    .tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .tab.active { color: var(--cyan); background: rgba(79, 227, 255, .11); box-shadow: inset 0 0 0 1px rgba(79, 227, 255, .25); }
+    @media (prefers-reduced-motion: reduce) { .cam-wrap::after, .pill i { animation: none; } }
   </style>
 </head>
 <body>
-  <h1>Face Attendance</h1>
-  <div id="status">Loading AI face models...</div>
+  <header>
+    <h1>Face <span>Attendance</span></h1>
+    <div class="pill"><i></i><span id="status">Loading face models...</span></div>
+  </header>
 
-  <div class="tabs">
-    <button class="tab active" onclick="showTab('scan')">Scan</button>
-    <button class="tab" onclick="showTab('add')">Add Student</button>
-    <button class="tab" onclick="showTab('records')">Records</button>
-  </div>
-
-  <div id="camCard" class="card">
-    <div class="cam-wrap">
+  <div id="camCard" class="glass lens">
+    <div class="cam-wrap" id="camWrap">
       <video id="video" autoplay muted playsinline></video>
       <canvas id="overlay"></canvas>
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
     </div>
     <div id="scanSection">
-      <div id="scanBanner">Point camera at student face</div>
-      <button class="btn sec" onclick="toggleScan()" id="scanToggleBtn">Pause Scanner</button>
+      <div id="scanBanner">Point the camera at a student's face</div>
+      <button class="btn sec" onclick="toggleScan()" id="scanToggleBtn">Pause scanner</button>
     </div>
-    <div id="addSection" class="hidden" style="margin-top:12px;">
-      <input type="text" id="stuName" placeholder="Student Full Name" />
-      <input type="text" id="stuRoll" placeholder="Roll Number / ID" />
-      <button class="btn" onclick="enrollStudent()">Capture Face & Save Student</button>
-    </div>
+  </div>
+
+  <div id="addSection" class="glass hidden">
+    <h2>Enroll a student</h2>
+    <p>Fill in the details, face the camera above, then save.</p>
+    <input type="text" id="stuName" placeholder="Full name" />
+    <input type="text" id="stuRoll" placeholder="Roll number or ID" />
+    <button class="btn" onclick="enrollStudent()">Capture face and save</button>
   </div>
 
   <div id="recordsSection" class="hidden">
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong>Today's Attendance</strong>
-        <button class="btn" style="width:auto; padding:6px 12px; font-size:0.8rem;" onclick="exportCSV()">Export CSV</button>
+    <div class="stats">
+      <div class="glass stat"><b id="presentCount">0</b><small>Present today</small></div>
+      <div class="glass stat"><b id="stuTotal">0</b><small>Students enrolled</small></div>
+    </div>
+    <div class="glass panel">
+      <div class="panel-head">
+        <span class="sec-title">Today's attendance</span>
+        <button class="btn sm" onclick="exportCSV()">Export CSV</button>
       </div>
       <div id="attendanceList"></div>
     </div>
-
-    <div class="card">
-      <strong>Enrolled Students (<span id="stuCount">0</span>)</strong>
+    <div class="glass panel">
+      <span class="sec-title">Enrolled students (<span id="stuCount">0</span>)</span>
       <div id="studentList" style="margin-top:8px;"></div>
     </div>
   </div>
+
+  <nav>
+    <button class="tab active" onclick="showTab('scan')">
+      <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="10.5" r="2.5"/><path d="M7.5 17c.8-2 2.4-3 4.5-3s3.7 1 4.5 3"/></svg>Scan
+    </button>
+    <button class="tab" onclick="showTab('add')">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.6 3.3-5.5 6.5-5.5M18 9v6M15 12h6"/></svg>Add student
+    </button>
+    <button class="tab" onclick="showTab('records')">
+      <svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4.5h6M9 11h6M9 15h4"/></svg>Records
+    </button>
+  </nav>
 </body>
 </html>
