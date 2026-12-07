@@ -8,8 +8,10 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
 import android.media.AudioAttributes;
-import android.media.MediaPlayer;
-import android.media.RingtoneManager;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
 import java.util.Locale;
@@ -28,7 +30,27 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
-    private MediaPlayer mp;
+    private int ttsStatus = -99;
+    private int ttsTry = 0;
+    private final String[] ENGINES = {null, "com.google.android.tts", "com.samsung.SMT"};
+
+    private void initTts() {
+        if (ttsTry >= ENGINES.length) return;
+        String engine = ENGINES[ttsTry++];
+        if (tts != null) { tts.shutdown(); tts = null; }
+        ttsReady = false;
+        TextToSpeech.OnInitListener listener = status -> {
+            ttsStatus = status;
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(Locale.getDefault());
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.US);
+                ttsReady = true;
+            } else {
+                runOnUiThread(this::initTts);
+            }
+        };
+        tts = engine == null ? new TextToSpeech(this, listener) : new TextToSpeech(this, listener, engine);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,9 +69,7 @@ public class MainActivity extends BridgeActivity {
         });
 
         this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) { tts.setLanguage(Locale.getDefault()); ttsReady = true; }
-        });
+        initTts();
         this.bridge.getWebView().addJavascriptInterface(new CsvExporter(), "AndroidExport");
     }
 
@@ -63,16 +83,30 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String notifySound() {
             try {
-                Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                if (mp != null) mp.release();
-                mp = new MediaPlayer();
-                mp.setDataSource(MainActivity.this, u);
-                mp.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                mp.setOnCompletionListener(p -> { p.release(); if (mp == p) mp = null; });
-                mp.prepare();
-                mp.start();
+                final int sr = 22050, n = (int) (sr * 0.8);
+                short[] buf = new short[n];
+                double[][] notes = {{880, 0}, {1318.5, 0.15}};
+                for (double[] nt : notes) {
+                    int start = (int) (nt[1] * sr), len = (int) (sr * 0.55);
+                    for (int i = 0; i < len && start + i < n; i++) {
+                        double s = i / (double) sr;
+                        double env = Math.min(1.0, s / 0.01) * Math.exp(-6 * s);
+                        buf[start + i] += (short) (Math.sin(2 * Math.PI * nt[0] * s) * env * 9000);
+                    }
+                }
+                final AudioTrack at = new AudioTrack.Builder()
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sr)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(n * 2)
+                        .setTransferMode(AudioTrack.MODE_STATIC).build();
+                at.write(buf, 0, n);
+                at.play();
+                new Handler(Looper.getMainLooper()).postDelayed(at::release, 1500);
                 return "ok";
             } catch (Exception e) {
                 return "error: " + e.getMessage();
@@ -81,7 +115,12 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public String speak(String text) {
-            if (tts == null || !ttsReady) return "voice engine not ready";
+            if (!ttsReady || tts == null) {
+                if (ttsTry >= ENGINES.length) {
+                    return "no speech engine (status " + ttsStatus + "). Install or enable Speech Services by Google";
+                }
+                return "voice engine starting, try again in a few seconds";
+            }
             int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "greet");
             return r == TextToSpeech.SUCCESS ? "ok" : "error " + r;
         }
