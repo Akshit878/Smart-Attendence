@@ -7,7 +7,9 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
+import java.util.Locale;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -21,6 +23,8 @@ import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private TextToSpeech tts;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -37,10 +41,25 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
+        this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) tts.setLanguage(Locale.getDefault());
+        });
         this.bridge.getWebView().addJavascriptInterface(new CsvExporter(), "AndroidExport");
     }
 
+    @Override
+    public void onDestroy() {
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
+    }
+
     private class CsvExporter {
+        @JavascriptInterface
+        public void speak(String text) {
+            if (tts != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "greet");
+        }
+
         @JavascriptInterface
         public String saveCsv(String fileName, String csv) {
             String msg;
