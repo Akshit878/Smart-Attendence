@@ -7,6 +7,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
@@ -25,6 +27,8 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private MediaPlayer mp;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,7 +48,7 @@ public class MainActivity extends BridgeActivity {
 
         this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
         tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) tts.setLanguage(Locale.getDefault());
+            if (status == TextToSpeech.SUCCESS) { tts.setLanguage(Locale.getDefault()); ttsReady = true; }
         });
         this.bridge.getWebView().addJavascriptInterface(new CsvExporter(), "AndroidExport");
     }
@@ -57,16 +61,29 @@ public class MainActivity extends BridgeActivity {
 
     private class CsvExporter {
         @JavascriptInterface
-        public void notifySound() {
+        public String notifySound() {
             try {
                 Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                RingtoneManager.getRingtone(getApplicationContext(), u).play();
-            } catch (Exception e) { }
+                if (mp != null) mp.release();
+                mp = new MediaPlayer();
+                mp.setDataSource(MainActivity.this, u);
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                mp.setOnCompletionListener(p -> { p.release(); if (mp == p) mp = null; });
+                mp.prepare();
+                mp.start();
+                return "ok";
+            } catch (Exception e) {
+                return "error: " + e.getMessage();
+            }
         }
 
         @JavascriptInterface
-        public void speak(String text) {
-            if (tts != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "greet");
+        public String speak(String text) {
+            if (tts == null || !ttsReady) return "voice engine not ready";
+            int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "greet");
+            return r == TextToSpeech.SUCCESS ? "ok" : "error " + r;
         }
 
         @JavascriptInterface
