@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.media.RingtoneManager;
 import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
 import java.util.Locale;
@@ -55,6 +56,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     private class CsvExporter {
+        @JavascriptInterface
+        public void notifySound() {
+            try {
+                Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                RingtoneManager.getRingtone(getApplicationContext(), u).play();
+            } catch (Exception e) { }
+        }
+
         @JavascriptInterface
         public void speak(String text) {
             if (tts != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "greet");
