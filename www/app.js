@@ -62,78 +62,114 @@ function toggleScan() {
   updateLens();
 }
 
+const NEON = '#2bff88';
+const RED = '#ff5d7a';
+const detectFast = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 });
+const detectEnroll = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let matcher = null;
+let enrolling = false;
+let cooldownUntil = 0;
+
+function rebuildMatcher() {
+  matcher = students.length
+    ? new faceapi.FaceMatcher(
+        students.map(s => new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])),
+        0.55
+      )
+    : null;
+}
+
+function drawFace(box, color) {
+  const ctx = overlay.getContext('2d');
+  overlay.width = video.videoWidth;
+  overlay.height = video.videoHeight;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!box) return;
+  const x = overlay.width - box.x - box.width; // video is mirrored
+  ctx.strokeStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x, box.y, box.width, box.height);
+}
+
+function setBanner(text, color) {
+  scanBanner.textContent = text;
+  scanBanner.style.color = color || '';
+}
+
 async function enrollStudent() {
-  if (!modelsReady) return alert('Wait for AI models to finish loading.');
+  if (enrolling) return;
+  if (!modelsReady) { statusEl.textContent = 'Face models are still loading. Try again in a moment.'; return; }
   const name = document.getElementById('stuName').value.trim();
   const roll = document.getElementById('stuRoll').value.trim();
-  if (!name || !roll) return alert('Enter both Name and Roll Number.');
+  if (!name || !roll) { statusEl.textContent = 'Enter both a name and a roll number.'; return; }
 
-  statusEl.textContent = 'Scanning face... hold still';
-  const detection = await faceapi
-    .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
-    .withFaceLandmarks()
-    .withFaceDescriptor();
+  enrolling = true;
+  let detection = null;
+  for (let i = 1; i <= 8 && !detection; i++) {
+    statusEl.textContent = `Looking for your face... hold still (${i}/8)`;
+    detection = await faceapi
+      .detectSingleFace(video, detectEnroll())
+      .withFaceLandmarks()
+      .withFaceDescriptor();
+    if (!detection) await sleep(250);
+  }
+  enrolling = false;
 
   if (!detection) {
-    statusEl.textContent = 'No face detected. Ensure good lighting and center your face.';
+    statusEl.textContent = 'No face found. Face the camera, move closer, add light and try again.';
     return;
   }
 
-  students.push({
-    id: Date.now().toString(),
-    name,
-    roll,
-    descriptor: Array.from(detection.descriptor)
-  });
+  students.push({ id: Date.now().toString(), name, roll, descriptor: Array.from(detection.descriptor) });
   localStorage.setItem('fa_students', JSON.stringify(students));
-
   document.getElementById('stuName').value = '';
   document.getElementById('stuRoll').value = '';
-  statusEl.textContent = `Saved ${name} (${roll})!`;
+  statusEl.textContent = `Saved ${name} (${roll})`;
   renderLists();
 }
 
 async function scanLoop() {
-  if (modelsReady && scanning && activeTab === 'scan' && video.readyState === 4 && students.length > 0) {
-    const detection = await faceapi
-      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
-      .withFaceLandmarks()
-      .withFaceDescriptor();
-
-    const ctx = overlay.getContext('2d');
-    overlay.width = video.videoWidth;
-    overlay.height = video.videoHeight;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-
-    if (detection) {
-      const labeledDescriptors = students.map(
-        s => new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])
-      );
-      const matcher = new faceapi.FaceMatcher(labeledDescriptors, 0.5);
-      const match = matcher.findBestMatch(detection.descriptor);
-
-      const box = detection.detection.box;
-      const mirroredX = overlay.width - box.x - box.width;
-      ctx.strokeStyle = match.label !== 'unknown' ? '#3fb950' : '#f85149';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(mirroredX, box.y, box.width, box.height);
-
-      if (match.label !== 'unknown') {
-        const stu = students.find(s => s.id === match.label);
-        if (stu) markAttendance(stu);
-      } else {
-        scanBanner.textContent = 'Unknown face detected';
-        scanBanner.style.color = '#f85149';
+  if (modelsReady && video.readyState === 4) {
+    try {
+      if (activeTab === 'add' || (activeTab === 'scan' && scanning && !matcher)) {
+        // Quick preview: only find the face, so the box follows you smoothly
+        const det = await faceapi.detectSingleFace(video, detectFast());
+        drawFace(det ? det.box : null, NEON);
+        if (activeTab === 'scan') setBanner('Add a student first, then scan faces here');
+      } else if (activeTab === 'scan' && scanning && Date.now() >= cooldownUntil) {
+        const det = await faceapi
+          .detectSingleFace(video, detectFast())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+        if (!det) {
+          drawFace(null);
+          setBanner('Looking for a face...');
+        } else {
+          const match = matcher.findBestMatch(det.descriptor);
+          const known = match.label !== 'unknown';
+          drawFace(det.detection.box, known ? NEON : RED);
+          if (known) {
+            const stu = students.find(s => s.id === match.label);
+            if (stu) markAttendance(stu);
+            cooldownUntil = Date.now() + 1500;
+          } else {
+            setBanner('Face not recognized', RED);
+            cooldownUntil = Date.now() + 800;
+          }
+        }
       }
-    }
+    } catch (e) { /* skip this frame */ }
   }
-  setTimeout(scanLoop, 700);
+  setTimeout(scanLoop, 120);
 }
 
 function markAttendance(stu) {
   const today = new Date().toISOString().split('T')[0];
   const exists = attendance.some(a => a.studentId === stu.id && a.date === today);
-  scanBanner.style.color = '#7ee787';
+  scanBanner.style.color = NEON;
 
   if (!exists) {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -157,6 +193,7 @@ function esc(v) {
 }
 
 function renderLists() {
+  rebuildMatcher();
   const today = new Date().toISOString().split('T')[0];
   const todayLogs = attendance.filter(a => a.date === today);
   const initial = n => esc((n || '?').trim().charAt(0).toUpperCase());
