@@ -62,6 +62,7 @@ function saveSettings() {
 function chime() {
   if (!settings.sound) return;
   try {
+    if (window.AndroidExport && window.AndroidExport.notifySound) { window.AndroidExport.notifySound(); return; }
     actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
     [[880, 0], [1318.5, 0.15]].forEach(([f, t]) => {
       const o = actx.createOscillator(), g = actx.createGain(), s = actx.currentTime + t;
@@ -78,6 +79,8 @@ function speak(text) {
     else if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
   } catch (e) {}
 }
+
+document.addEventListener('touchstart', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }, { once: true });
 
 /* ---------- tabs ---------- */
 function showTab(tab) {
@@ -184,7 +187,7 @@ function checkIn(stu) {
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   attendance.unshift({ studentId: stu.id, name: stu.name, roll: stu.roll, date: today(), time, status: 'Present', method: 'face' });
   save('fa_attendance', attendance);
-  setBanner(`Marked present: ${stu.name} at ${time}`, NEON); chime(); speak(`Welcome, ${stu.name}`);
+  setBanner(`Marked present: ${stu.name} at ${time}`, NEON); chime(); setTimeout(() => speak(`Welcome, ${stu.name}`), 900);
 }
 
 /* ---------- manual override ---------- */
