@@ -27,7 +27,7 @@ jobs:
         run: |
           npm install
           npx cap add android
-          sed -i 's|<application|<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="com.google.android.tts" /><package android:name="com.samsung.SMT" /></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           cp MainActivity.java android/app/src/main/java/com/student/faceattendance/MainActivity.java
           npx cap sync android
