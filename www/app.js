@@ -59,10 +59,14 @@ function saveSettings() {
   save('fa_settings', settings); applySettings();
   if (settings.sound) chime(); 
 }
-function chime() {
-  if (!settings.sound) return;
+function chime(force) {
+  if (!settings.sound && !force) return 'off';
+  let note = 'ok';
+  if (window.AndroidExport && window.AndroidExport.notifySound) {
+    note = window.AndroidExport.notifySound();
+    if (note === 'ok') return note;
+  }
   try {
-    if (window.AndroidExport && window.AndroidExport.notifySound) { window.AndroidExport.notifySound(); return; }
     actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
     [[880, 0], [1318.5, 0.15]].forEach(([f, t]) => {
       const o = actx.createOscillator(), g = actx.createGain(), s = actx.currentTime + t;
@@ -70,14 +74,20 @@ function chime() {
       g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.35, s + 0.01);
       g.gain.exponentialRampToValueAtTime(0.001, s + 0.55); o.start(s); o.stop(s + 0.6);
     });
-  } catch (e) {}
+    return note === 'ok' ? 'ok (browser)' : note + ', used browser chime';
+  } catch (e) { return 'failed: ' + e.message; }
 }
-function speak(text) {
-  if (!settings.voice) return;
+function speak(text, force) {
+  if (!settings.voice && !force) return 'off';
   try {
-    if (window.AndroidExport && window.AndroidExport.speak) window.AndroidExport.speak(text);
-    else if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
-  } catch (e) {}
+    if (window.AndroidExport && window.AndroidExport.speak) return window.AndroidExport.speak(text);
+    if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); return 'ok (browser)'; }
+    return 'not supported';
+  } catch (e) { return 'failed: ' + e.message; }
+}
+function testSound() {
+  const r1 = chime(true);
+  setTimeout(() => { statusEl.textContent = `Sound: ${r1}. Voice: ${speak('Welcome, test', true)}`; }, 900);
 }
 
 document.addEventListener('touchstart', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }, { once: true });
