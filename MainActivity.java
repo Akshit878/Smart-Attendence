@@ -13,6 +13,7 @@ import android.media.AudioTrack;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
+import android.view.WindowManager;
 import android.widget.Toast;
 import java.util.Locale;
 import java.io.File;
@@ -80,6 +81,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     private class CsvExporter {
+        @JavascriptInterface
+        public void setSecure(final boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+        }
+
         @JavascriptInterface
         public String notifySound() {
             try {
