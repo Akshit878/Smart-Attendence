@@ -47,7 +47,7 @@ canvas{z-index:5}
 #addSection,#settingsSection{padding:18px;margin-top:14px}
 h2,.sec-title{font-size:1rem;font-weight:600}
 .hint{font-size:.8rem;color:var(--muted);margin:4px 0 14px}
-input[type=text],input[type=date],input[type=search]{width:100%;padding:13px 14px;margin-bottom:10px;border-radius:14px;border:1px solid var(--line);background:var(--field);color:var(--text);font-size:.92rem;outline:none;color-scheme:dark}
+input[type=text],input[type=date],input[type=search],input[type=password]{width:100%;padding:13px 14px;margin-bottom:10px;border-radius:14px;border:1px solid var(--line);background:var(--field);color:var(--text);font-size:.92rem;outline:none;color-scheme:dark}
 [data-theme=light] input{color-scheme:light}
 input:focus{border-color:var(--neon);box-shadow:0 0 0 3px rgb(var(--g)/.15)}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
@@ -69,6 +69,12 @@ input:focus{border-color:var(--neon);box-shadow:0 0 0 3px rgb(var(--g)/.15)}
 .sw:checked{background:var(--grad)}.sw:checked::after{transform:translateX(19px);background:var(--ink)}
 .modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.6)}
 .modal .glass{width:100%;max-width:380px;padding:20px;background:var(--bg)}
+@media (prefers-reduced-motion:no-preference){.lockcard{animation:rise .35s ease}}@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.lock{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:var(--bg)}
+.lockcard{width:100%;max-width:360px;padding:24px}
+.err{color:var(--bad);font-size:.8rem;min-height:18px;margin-bottom:8px}
+.link{background:none;border:0;color:var(--muted);font-size:.78rem;margin-top:14px;width:100%}
+.sel{padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--text);font-size:.8rem}
 nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);z-index:20;display:flex;gap:2px;padding:6px;border-radius:24px;background:var(--nav);border:1px solid var(--line);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 12px 40px rgba(0,0,0,.35)}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 2px;border:0;border-radius:18px;background:transparent;color:var(--muted);font-size:.66rem;font-weight:600}
 .tab svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -77,6 +83,15 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
 </style>
 </head>
 <body>
+<div id="lock" class="lock"><div class="glass lockcard">
+  <h2 id="lockTitle">App locked</h2>
+  <p class="hint" id="lockHint"></p>
+  <input type="password" id="lockPw" placeholder="Password" autocomplete="off" />
+  <input type="password" id="lockPw2" placeholder="Confirm password" autocomplete="off" class="hidden" />
+  <div class="err" id="lockErr"></div>
+  <button class="btn" id="lockBtn" onclick="submitLock()">Unlock</button>
+  <button class="link" id="resetBtn" onclick="resetApp()">Forgot password? Erase all app data</button>
+</div></div>
 <header><h1>Face <span>Attendance</span></h1><div class="pill"><i></i><span id="status">Loading face models...</span></div></header>
 
 <div id="camCard" class="glass lens">
@@ -124,6 +139,10 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
   <label class="set"><span>Blink check<small>Blocks check-in with a photo</small></span><input type="checkbox" class="sw" id="setLive" onchange="saveSettings()" /></label>
   <label class="set"><span>Notification sound<small>A chime when someone checks in</small></span><input type="checkbox" class="sw" id="setSound" onchange="saveSettings()" /></label>
   <label class="set"><span>Voice greeting<small>Says "Welcome" with the student's name</small></span><input type="checkbox" class="sw" id="setVoice" onchange="saveSettings()" /></label>
+  <label class="set"><span>Block screenshots<small>Hides the app from screenshots and recent apps</small></span><input type="checkbox" class="sw" id="setSecure" onchange="saveSettings()" /></label>
+  <div class="set"><span>Auto-lock<small>Ask for the password again</small></span><select class="sel" id="setLock" onchange="saveSettings()"><option value="0">Immediately</option><option value="60">After 1 minute</option><option value="300">After 5 minutes</option></select></div>
+  <div class="row2" style="margin-top:12px"><button class="btn sec" onclick="lockNow()">Lock now</button><button class="btn sec" onclick="openPw()">Change password</button></div>
+  <p class="hint" style="margin:12px 0 0">Student data is encrypted on the phone. Exported CSV files are not encrypted.</p>
   <button class="btn sec" style="margin-top:12px" onclick="testSound()">Test sound and voice</button>
 </div>
 
@@ -132,6 +151,14 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
   <input type="text" id="editName" placeholder="Full name" /><input type="text" id="editRoll" placeholder="Roll number or ID" />
   <button class="btn" onclick="saveEdit()">Save changes</button>
   <div class="row2" style="margin-top:8px"><button class="btn sec" onclick="closeEdit()">Cancel</button><button class="btn bad" id="delBtn" onclick="deleteFromModal()">Delete</button></div>
+</div></div>
+
+<div id="pwModal" class="modal hidden"><div class="glass">
+  <h2 style="margin-bottom:12px">Change password</h2>
+  <input type="password" id="pwCur" placeholder="Current password" /><input type="password" id="pwNew" placeholder="New password (6+ characters)" /><input type="password" id="pwNew2" placeholder="Confirm new password" />
+  <div class="err" id="pwErr"></div>
+  <button class="btn" onclick="changePassword()">Save password</button>
+  <button class="btn sec" style="margin-top:8px" onclick="document.getElementById('pwModal').classList.add('hidden')">Cancel</button>
 </div></div>
 
 <nav>
