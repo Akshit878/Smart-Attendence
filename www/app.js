@@ -1,15 +1,20 @@
 const CDN = 'https://justadudewhohacks.github.io/face-api.js/models';
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const SECURE_KEYS = ['fa_students', 'fa_attendance'];
+let vaultKey = null, unlocked = false, writeQ = Promise.resolve(), hiddenAt = 0;
+function save(k, v) {
+  if (!SECURE_KEYS.includes(k)) { localStorage.setItem(k, JSON.stringify(v)); return; }
+  writeQ = writeQ.then(async () => { if (vaultKey) localStorage.setItem(k + '_enc', await seal(v)); }).catch(() => {});
+}
+const normalize = s => s.descriptors ? s : { id: s.id, name: s.name, roll: s.roll, descriptors: [s.descriptor] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const today = () => new Date().toLocaleDateString('en-CA');
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const NEON = '#2bff88', RED = '#ff5d7a';
 
-let students = load('fa_students', []).map(s => s.descriptors ? s : { id: s.id, name: s.name, roll: s.roll, descriptors: [s.descriptor] });
-let attendance = load('fa_attendance', []);
-let settings = Object.assign({ light: false, live: true, sound: true, voice: true, facing: 'user' }, load('fa_settings', {}));
+let students = [], attendance = [];
+let settings = Object.assign({ light: false, live: true, sound: true, voice: true, facing: 'user', lockAfter: 60, secure: true }, load('fa_settings', {}));
 let modelsReady = false, scanning = true, enrolling = false, activeTab = 'scan';
 let matcher = null, pending = null, cooldownUntil = 0, editId = null, delArmed = false, actx = null;
 
@@ -20,13 +25,13 @@ const detectBig = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, sc
 window.addEventListener('DOMContentLoaded', async () => {
   $('dateFilter').value = today();
   applySettings();
-  await startCamera();
+  showLock();
   try {
     const nets = [faceapi.nets.tinyFaceDetector, faceapi.nets.faceLandmark68Net, faceapi.nets.faceRecognitionNet];
     try { await Promise.all(nets.map(n => n.loadFromUri('models'))); } // bundled copy (offline)
     catch (e) { await Promise.all(nets.map(n => n.loadFromUri(CDN))); } // online fallback
     modelsReady = true;
-    statusEl.textContent = `Ready, ${students.length} student(s) enrolled`;
+    setReadyStatus();
     renderLists();
     scanLoop();
   } catch (e) { statusEl.textContent = 'Could not load face models. Check your internet connection.'; }
@@ -52,10 +57,13 @@ function applySettings() {
   document.documentElement.dataset.theme = settings.light ? 'light' : 'dark';
   $('setLight').checked = settings.light; $('setLive').checked = settings.live;
   $('setSound').checked = settings.sound; $('setVoice').checked = settings.voice;
+  $('setSecure').checked = settings.secure; $('setLock').value = String(settings.lockAfter);
+  if (window.AndroidExport && window.AndroidExport.setSecure) window.AndroidExport.setSecure(!!settings.secure);
 }
 function saveSettings() {
   settings.light = $('setLight').checked; settings.live = $('setLive').checked;
   settings.sound = $('setSound').checked; settings.voice = $('setVoice').checked;
+  settings.secure = $('setSecure').checked; settings.lockAfter = +$('setLock').value;
   save('fa_settings', settings); applySettings();
   if (settings.sound) chime(); 
 }
@@ -160,7 +168,7 @@ const openness = l => (eyeOpen(l.getLeftEye()) + eyeOpen(l.getRightEye())) / 2;
 const alreadyIn = (id, date) => attendance.some(a => a.studentId === id && a.date === date);
 
 async function scanLoop() {
-  if (modelsReady && video.readyState === 4 && !enrolling) {
+  if (unlocked && modelsReady && video.readyState === 4 && !enrolling) {
     try {
       if (activeTab === 'add' || (activeTab === 'scan' && scanning && !matcher)) {
         const det = await faceapi.detectSingleFace(video, detectFast());
@@ -276,3 +284,110 @@ function exportCSV(all) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
 }
+
+/* ---------- security: password lock + AES-256-GCM encryption ---------- */
+const te = new TextEncoder(), td = new TextDecoder();
+const toB64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(t); };
+const fromB64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function deriveKey(pw, salt) {
+  const m = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, m,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, vaultKey, te.encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return toB64(out);
+}
+async function open(text) {
+  const b = fromB64(text);
+  return JSON.parse(td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, vaultKey, b.slice(12))));
+}
+function setReadyStatus() {
+  if (modelsReady) statusEl.textContent = unlocked ? `Ready, ${students.length} student(s) enrolled` : 'Locked';
+}
+function showLock() {
+  const setup = !localStorage.getItem('fa_vault');
+  $('lock').classList.remove('hidden');
+  $('lockTitle').textContent = setup ? 'Create a password' : 'App locked';
+  $('lockHint').textContent = setup ? 'This password encrypts all student data on this phone. If you forget it, the data cannot be recovered.' : 'Enter your password to continue.';
+  $('lockPw2').classList.toggle('hidden', !setup); $('resetBtn').classList.toggle('hidden', setup);
+  $('lockBtn').textContent = setup ? 'Create password' : 'Unlock';
+  $('lockPw').value = ''; $('lockPw2').value = ''; $('lockErr').textContent = '';
+  $('resetBtn').dataset.arm = ''; $('resetBtn').textContent = 'Forgot password? Erase all app data';
+}
+async function persistAll() {
+  await writeQ;
+  localStorage.setItem('fa_students_enc', await seal(students));
+  localStorage.setItem('fa_attendance_enc', await seal(attendance));
+}
+async function submitLock() {
+  if (!window.crypto || !crypto.subtle) { $('lockErr').textContent = 'Encryption is not available on this device.'; return; }
+  const pw = $('lockPw').value, setup = !localStorage.getItem('fa_vault'), btn = $('lockBtn');
+  $('lockErr').textContent = ''; btn.disabled = true;
+  try {
+    if (setup) {
+      if (pw.length < 6) throw new Error('Use at least 6 characters.');
+      if (pw !== $('lockPw2').value) throw new Error('Passwords do not match.');
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      vaultKey = await deriveKey(pw, salt);
+      students = load('fa_students', []).map(normalize); attendance = load('fa_attendance', []); // migrate old plain data
+      localStorage.setItem('fa_vault', JSON.stringify({ salt: toB64(salt), check: await seal('ok') }));
+      await persistAll();
+      localStorage.removeItem('fa_students'); localStorage.removeItem('fa_attendance');
+    } else {
+      const f = load('fa_fail', { n: 0, until: 0 }), wait = f.until - Date.now();
+      if (wait > 0) throw new Error(`Too many attempts. Try again in ${Math.ceil(wait / 1000)}s.`);
+      const v = load('fa_vault', null);
+      vaultKey = await deriveKey(pw, fromB64(v.salt));
+      try { await open(v.check); }
+      catch (e) {
+        vaultKey = null; f.n++; f.until = f.n >= 5 ? Date.now() + Math.min(30000 * 2 ** (f.n - 5), 900000) : 0;
+        save('fa_fail', f); throw new Error('Wrong password.');
+      }
+      save('fa_fail', { n: 0, until: 0 });
+      const rs = localStorage.getItem('fa_students_enc'), ra = localStorage.getItem('fa_attendance_enc');
+      students = rs ? (await open(rs)).map(normalize) : []; attendance = ra ? await open(ra) : [];
+    }
+    unlocked = true; $('lock').classList.add('hidden'); setReadyStatus(); renderLists(); startCamera();
+  } catch (e) { $('lockErr').textContent = e.message; }
+  btn.disabled = false;
+}
+async function lockNow() {
+  if (!unlocked) return;
+  unlocked = false; pending = null; await writeQ;
+  vaultKey = null; students = []; attendance = [];
+  if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  closeEdit(); $('editName').value = ''; $('editRoll').value = ''; $('pwModal').classList.add('hidden');
+  showTab('scan'); renderLists(); setReadyStatus(); showLock();
+}
+function resetApp() {
+  const b = $('resetBtn');
+  if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again to erase ALL data'; return; }
+  Object.keys(localStorage).filter(k => k.startsWith('fa_')).forEach(k => localStorage.removeItem(k));
+  location.reload();
+}
+function openPw() { ['pwCur', 'pwNew', 'pwNew2'].forEach(i => $(i).value = ''); $('pwErr').textContent = ''; $('pwModal').classList.remove('hidden'); }
+async function changePassword() {
+  const cur = $('pwCur').value, nw = $('pwNew').value, err = $('pwErr'), old = vaultKey;
+  err.textContent = '';
+  if (nw.length < 6) { err.textContent = 'Use at least 6 characters.'; return; }
+  if (nw !== $('pwNew2').value) { err.textContent = 'New passwords do not match.'; return; }
+  try {
+    await writeQ;
+    const v = load('fa_vault', null);
+    vaultKey = await deriveKey(cur, fromB64(v.salt));
+    try { await open(v.check); } catch (e) { vaultKey = old; err.textContent = 'Current password is wrong.'; return; }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    vaultKey = await deriveKey(nw, salt);
+    const check = await seal('ok'), s = await seal(students), a = await seal(attendance);
+    localStorage.setItem('fa_vault', JSON.stringify({ salt: toB64(salt), check }));
+    localStorage.setItem('fa_students_enc', s); localStorage.setItem('fa_attendance_enc', a);
+    $('pwModal').classList.add('hidden'); statusEl.textContent = 'Password changed.';
+  } catch (e) { vaultKey = old; err.textContent = 'Could not change the password.'; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); if (settings.lockAfter === 0) lockNow(); }
+  else if (unlocked && settings.lockAfter > 0 && Date.now() - hiddenAt >= settings.lockAfter * 1000) lockNow();
+});
+['lockPw', 'lockPw2'].forEach(i => $(i).addEventListener('keydown', e => { if (e.key === 'Enter') submitLock(); }));
