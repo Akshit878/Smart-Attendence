@@ -137,6 +137,7 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
   <h2>Settings</h2>
   <label class="set"><span>Light mode<small>Switch between light and dark</small></span><input type="checkbox" class="sw" id="setLight" onchange="saveSettings()" /></label>
   <label class="set"><span>Blink check<small>Blocks check-in with a photo</small></span><input type="checkbox" class="sw" id="setLive" onchange="saveSettings()" /></label>
+  <div class="set"><span>Blink sensitivity<small>Use Easy if blinks are missed</small></span><select class="sel" id="setBlink" onchange="saveSettings()"><option value="0.88">Easy</option><option value="0.82">Normal</option><option value="0.74">Strict</option></select></div>
   <label class="set"><span>Notification sound<small>A chime when someone checks in</small></span><input type="checkbox" class="sw" id="setSound" onchange="saveSettings()" /></label>
   <label class="set"><span>Voice greeting<small>Says "Welcome" with the student's name</small></span><input type="checkbox" class="sw" id="setVoice" onchange="saveSettings()" /></label>
   <label class="set"><span>Block screenshots<small>Hides the app from screenshots and recent apps</small></span><input type="checkbox" class="sw" id="setSecure" onchange="saveSettings()" /></label>
