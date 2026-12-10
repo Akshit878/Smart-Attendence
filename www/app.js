@@ -14,12 +14,13 @@ const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const NEON = '#2bff88', RED = '#ff5d7a';
 
 let students = [], attendance = [];
-let settings = Object.assign({ light: false, live: true, sound: true, voice: true, facing: 'user', lockAfter: 60, secure: true }, load('fa_settings', {}));
+let settings = Object.assign({ light: false, live: true, sound: true, voice: true, facing: 'user', lockAfter: 60, secure: true, blink: 0.82 }, load('fa_settings', {}));
 let modelsReady = false, scanning = true, enrolling = false, activeTab = 'scan';
 let matcher = null, pending = null, cooldownUntil = 0, editId = null, delArmed = false, actx = null;
 
 const video = $('video'), overlay = $('overlay'), statusEl = $('status'), banner = $('scanBanner');
 const detectFast = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 });
+const detectLive = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 });
 const detectBig = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 });
 
 window.addEventListener('DOMContentLoaded', async () => {
@@ -57,13 +58,13 @@ function applySettings() {
   document.documentElement.dataset.theme = settings.light ? 'light' : 'dark';
   $('setLight').checked = settings.light; $('setLive').checked = settings.live;
   $('setSound').checked = settings.sound; $('setVoice').checked = settings.voice;
-  $('setSecure').checked = settings.secure; $('setLock').value = String(settings.lockAfter);
+  $('setBlink').value = String(settings.blink); $('setSecure').checked = settings.secure; $('setLock').value = String(settings.lockAfter);
   if (window.AndroidExport && window.AndroidExport.setSecure) window.AndroidExport.setSecure(!!settings.secure);
 }
 function saveSettings() {
   settings.light = $('setLight').checked; settings.live = $('setLive').checked;
   settings.sound = $('setSound').checked; settings.voice = $('setVoice').checked;
-  settings.secure = $('setSecure').checked; settings.lockAfter = +$('setLock').value;
+  settings.blink = +$('setBlink').value; settings.secure = $('setSecure').checked; settings.lockAfter = +$('setLock').value;
   save('fa_settings', settings); applySettings();
   if (settings.sound) chime(); 
 }
@@ -175,13 +176,22 @@ async function scanLoop() {
         drawFace(det ? det.box : null, NEON);
         if (activeTab === 'scan') setBanner('Add a student first, then scan faces here');
       } else if (activeTab === 'scan' && scanning && pending) {
-        const d = await faceapi.detectSingleFace(video, detectFast()).withFaceLandmarks();
+        const p = pending;
+        const d = await faceapi.detectSingleFace(video, detectLive()).withFaceLandmarks();
         if (d) {
           drawFace(d.detection.box, NEON);
           const o = openness(d.landmarks);
-          pending.max = Math.max(pending.max, o);
-          if (o < pending.max * 0.78) pending.closed = true;
-          else if (pending.closed) { const s = pending.stu; pending = null; checkIn(s); cooldownUntil = Date.now() + 2000; }
+          if (p.hist.length < 4) { p.hist.push(o); setBanner('Hold still and look at the camera', NEON); }
+          else {
+            const ratio = o / Math.max(...p.hist), thr = settings.blink;
+            if (!p.closed) {
+              p.hist.push(o); if (p.hist.length > 10) p.hist.shift();
+              if (ratio < thr) { p.closed = true; p.closedAt = Date.now(); }
+              setBanner(`Blink once, slowly (eyes ${Math.round(ratio * 100)}%)`, NEON);
+            } else if (ratio >= thr + 0.06) {
+              pending = null; checkIn(p.stu); cooldownUntil = Date.now() + 2000;   // blink confirmed
+            } else if (Date.now() - p.closedAt > 1500) { p.closed = false; p.hist = []; } // eyes stayed low: probably looking down
+          }
         } else drawFace(null);
         if (pending && Date.now() > pending.until) { pending = null; setBanner('Blink not detected. Try again.', RED); cooldownUntil = Date.now() + 1500; }
       } else if (activeTab === 'scan' && scanning && Date.now() >= cooldownUntil) {
@@ -192,13 +202,13 @@ async function scanLoop() {
           drawFace(d.detection.box, stu ? NEON : RED);
           if (!stu) { setBanner('Face not recognized', RED); cooldownUntil = Date.now() + 800; }
           else if (alreadyIn(stu.id, today())) { setBanner(`Already marked today: ${stu.name}`, NEON); cooldownUntil = Date.now() + 2000; }
-          else if (settings.live) { pending = { stu, until: Date.now() + 6000, max: 0, closed: false }; setBanner(`Hi ${stu.name.split(' ')[0]}, blink once to confirm`, NEON); }
+          else if (settings.live) { pending = { stu, until: Date.now() + 9000, hist: [], closed: false, closedAt: 0 }; setBanner(`Hi ${stu.name.split(' ')[0]}, blink once to confirm`, NEON); }
           else { checkIn(stu); cooldownUntil = Date.now() + 2000; }
         }
       }
     } catch (e) { /* skip frame */ }
   }
-  setTimeout(scanLoop, 100);
+  setTimeout(scanLoop, pending ? 0 : 100);
 }
 
 function checkIn(stu) {
