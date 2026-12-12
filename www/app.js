@@ -1,7 +1,7 @@
 const CDN = 'https://justadudewhohacks.github.io/face-api.js/models';
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const SECURE_KEYS = ['fa_students', 'fa_attendance'];
+const SECURE_KEYS = ['fa_students', 'fa_attendance', 'fa_sections'];
 let vaultKey = null, unlocked = false, writeQ = Promise.resolve(), hiddenAt = 0;
 function save(k, v) {
   if (!SECURE_KEYS.includes(k)) { localStorage.setItem(k, JSON.stringify(v)); return; }
@@ -13,7 +13,7 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const NEON = '#2bff88', RED = '#ff5d7a';
 
-let students = [], attendance = [];
+let students = [], attendance = [], sections = [];
 let settings = Object.assign({ light: false, live: true, sound: true, voice: true, facing: 'user', lockAfter: 60, secure: true, blink: 0.82 }, load('fa_settings', {}));
 let modelsReady = false, scanning = true, enrolling = false, activeTab = 'scan';
 let matcher = null, pending = null, cooldownUntil = 0, editId = null, delArmed = false, actx = null;
@@ -153,7 +153,7 @@ async function enrollStudent() {
     descriptors.push(Array.from(d.descriptor)); chime();
   }
   enrolling = false; showPrompt(''); drawFace(null);
-  students.push({ id: Date.now().toString(), name, roll, descriptors }); save('fa_students', students);
+  students.push({ id: Date.now().toString(), name, roll, sectionId: $('stuSection').value, descriptors }); save('fa_students', students);
   $('stuName').value = ''; $('stuRoll').value = '';
   statusEl.textContent = `Saved ${name} (${roll})`; renderLists();
 }
@@ -233,44 +233,90 @@ function markAbsent(id) {
 }
 
 /* ---------- lists ---------- */
+const secLabel = id => { const x = sections.find(z => z.id === id); return x ? (x.sec ? `${x.cls} - ${x.sec}` : x.cls) : ''; };
+const secSort = (x, y) => x.cls.localeCompare(y.cls, undefined, { numeric: true }) || x.sec.localeCompare(y.sec, undefined, { numeric: true });
+function setOpts(el, html) {
+  const v = el.value; el.innerHTML = html;
+  if ([...el.options].some(o => o.value === v)) el.value = v;
+}
+function fillSectionSelects() {
+  const list = sections.slice().sort(secSort).map(x => `<option value="${x.id}">${esc(secLabel(x.id))}</option>`).join('');
+  setOpts($('secFilter'), `<option value="">All classes</option>${list}<option value="__none">No class assigned</option>`);
+  setOpts($('stuSection'), `<option value="">No class assigned</option>${list}`);
+  setOpts($('editSection'), `<option value="">No class assigned</option>${list}`);
+}
+const inScope = (s, f) => !f || (f === '__none' ? !secLabel(s.sectionId) : s.sectionId === f);
+
 function renderLists() {
-  rebuildMatcher();
-  const date = $('dateFilter').value || today();
-  const logs = attendance.filter(a => a.date === date);
+  rebuildMatcher(); fillSectionSelects();
+  const date = $('dateFilter').value || today(), f = $('secFilter').value;
+  const scope = students.filter(s => inScope(s, f)), scopeIds = new Set(scope.map(s => s.id));
+  const logs = attendance.filter(a => a.date === date && (!f || scopeIds.has(a.studentId)));
   const inIds = new Set(logs.map(a => a.studentId));
-  const absent = students.filter(s => !inIds.has(s.id));
+  const absent = scope.filter(s => !inIds.has(s.id));
   const ini = n => esc((n || '?').trim().charAt(0).toUpperCase());
-  const row = (n, sub, btn, off) => `<div class="item"><div class="avatar${off ? ' off' : ''}">${ini(n)}</div><div class="info"><strong>${esc(n)}</strong><small>${esc(sub)}</small></div>${btn}</div>`;
+  const tag = id => (!f && secLabel(id)) ? ` • ${esc(secLabel(id))}` : '';
+  const stuOf = id => students.find(x => x.id === id);
+  const row = (n, sub, btn, off) => `<div class="item"><div class="avatar${off ? ' off' : ''}">${ini(n)}</div><div class="info"><strong>${esc(n)}</strong><small>${sub}</small></div>${btn}</div>`;
 
   $('presentCount').textContent = logs.length; $('absentCount').textContent = absent.length;
   $('attendanceList').innerHTML = logs.length ? logs.map(a =>
-    row(a.name, `${a.roll} • ${a.time}${a.method === 'manual' ? ' • manual' : ''}`,
+    row(a.name, `${esc(a.roll)} • ${esc(a.time)}${a.method === 'manual' ? ' • manual' : ''}${tag((stuOf(a.studentId) || {}).sectionId)}`,
       `<button class="btn sm bad" onclick="markAbsent('${a.studentId}')">Mark absent</button>`)).join('')
     : '<p class="empty">No one is marked present on this date.</p>';
   $('absentList').innerHTML = absent.length ? absent.map(s =>
-    row(s.name, s.roll, `<button class="btn sm" onclick="markPresent('${s.id}')">Mark present</button>`, true)).join('')
-    : `<p class="empty">${students.length ? 'Everyone is present.' : 'No students enrolled yet.'}</p>`;
+    row(s.name, `${esc(s.roll)}${tag(s.sectionId)}`, `<button class="btn sm" onclick="markPresent('${s.id}')">Mark present</button>`, true)).join('')
+    : `<p class="empty">${scope.length ? 'Everyone is present.' : 'No students in this class yet.'}</p>`;
 
   const q = ($('stuSearch').value || '').trim().toLowerCase();
-  const list = students.filter(s => !q || s.name.toLowerCase().includes(q) || s.roll.toLowerCase().includes(q));
-  $('stuCount').textContent = students.length;
+  const list = scope.filter(s => !q || s.name.toLowerCase().includes(q) || s.roll.toLowerCase().includes(q));
+  $('stuCount').textContent = scope.length;
   $('studentList').innerHTML = list.length ? list.map(s =>
-    row(s.name, s.roll, `<button class="btn sm sec" onclick="openEdit('${s.id}')">Edit</button>`)).join('')
-    : `<p class="empty">${students.length ? 'No match.' : 'No students yet. Use the Add tab to enroll one.'}</p>`;
+    row(s.name, `${esc(s.roll)}${tag(s.sectionId)}`, `<button class="btn sm sec" onclick="openEdit('${s.id}')">Edit</button>`)).join('')
+    : `<p class="empty">${scope.length ? 'No match.' : 'No students here yet. Tap "Add student here".'}</p>`;
+}
+
+/* ---------- classes and sections ---------- */
+function addHere() {
+  const f = $('secFilter').value; showTab('add');
+  if (f && f !== '__none') $('stuSection').value = f;
+}
+function openSections() { $('secErr').textContent = ''; renderSecList(); $('secModal').classList.remove('hidden'); }
+function closeSections() { $('secModal').classList.add('hidden'); }
+function renderSecList() {
+  $('secList').innerHTML = sections.length ? sections.slice().sort(secSort).map(x => {
+    const n = students.filter(s => s.sectionId === x.id).length;
+    return `<div class="item"><div class="info"><strong>${esc(secLabel(x.id))}</strong><small>${n} student(s)</small></div><button class="btn sm bad" onclick="delSection('${x.id}', this)">Delete</button></div>`;
+  }).join('') : '<p class="empty">No classes yet. Add one above.</p>';
+}
+function addSection() {
+  const cls = $('secCls').value.trim(), sec = $('secName').value.trim();
+  if (!cls) { $('secErr').textContent = 'Enter a class, for example 10.'; return; }
+  if (sections.some(x => x.cls.toLowerCase() === cls.toLowerCase() && x.sec.toLowerCase() === sec.toLowerCase())) { $('secErr').textContent = 'That class and section already exists.'; return; }
+  const id = Date.now().toString(); sections.push({ id, cls, sec }); save('fa_sections', sections);
+  $('secCls').value = ''; $('secName').value = ''; $('secErr').textContent = '';
+  fillSectionSelects(); if (activeTab === 'add') $('stuSection').value = id; renderSecList(); renderLists();
+}
+function delSection(id, btn) {
+  if (btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = 'Sure?'; return; }
+  students.forEach(s => { if (s.sectionId === id) s.sectionId = ''; });
+  sections = sections.filter(x => x.id !== id);
+  if ($('secFilter').value === id) $('secFilter').value = '';
+  save('fa_students', students); save('fa_sections', sections); renderSecList(); renderLists();
 }
 
 /* ---------- edit student ---------- */
 function openEdit(id) {
   const s = students.find(x => x.id === id); if (!s) return;
   editId = id; delArmed = false; $('delBtn').textContent = 'Delete';
-  $('editName').value = s.name; $('editRoll').value = s.roll; $('editModal').classList.remove('hidden');
+  fillSectionSelects(); $('editName').value = s.name; $('editRoll').value = s.roll; $('editSection').value = secLabel(s.sectionId) ? s.sectionId : ''; $('editModal').classList.remove('hidden');
 }
 function closeEdit() { $('editModal').classList.add('hidden'); editId = null; }
 function saveEdit() {
   const name = $('editName').value.trim(), roll = $('editRoll').value.trim();
   if (!name || !roll) return;
   if (students.some(s => s.id !== editId && s.roll.toLowerCase() === roll.toLowerCase())) { statusEl.textContent = 'That roll number is already used.'; return; }
-  const s = students.find(x => x.id === editId); s.name = name; s.roll = roll;
+  const s = students.find(x => x.id === editId); s.name = name; s.roll = roll; s.sectionId = $('editSection').value;
   attendance.forEach(a => { if (a.studentId === editId) { a.name = name; a.roll = roll; } });
   save('fa_students', students); save('fa_attendance', attendance); closeEdit(); renderLists();
 }
@@ -281,15 +327,21 @@ function deleteFromModal() {
 
 /* ---------- export ---------- */
 function exportCSV(all) {
-  const date = $('dateFilter').value || today();
-  const rows = [all ? ['Name', 'Roll Number', 'Date', 'Time', 'Status'] : ['Name', 'Roll Number', 'Date', 'Time', 'Status']];
-  if (all) attendance.forEach(a => rows.push([a.name, a.roll, a.date, a.time, 'Present']));
-  else students.forEach(s => { const a = attendance.find(x => x.studentId === s.id && x.date === date);
-    rows.push([s.name, s.roll, date, a ? a.time : '', a ? 'Present' : 'Absent']); });
-  if (rows.length < 2) { statusEl.textContent = 'Nothing to export yet.'; return; }
+  const date = $('dateFilter').value || today(), f = $('secFilter').value;
+  const scope = students.filter(s => inScope(s, f)), ids = new Set(scope.map(s => s.id));
+  const cs = s => { const x = sections.find(z => z.id === (s && s.sectionId)); return x ? [x.cls, x.sec] : ['', '']; };
+  let body;
+  if (all) body = attendance.filter(a => !f || ids.has(a.studentId)).map(a => [...cs(students.find(s => s.id === a.studentId)), a.name, a.roll, a.date, a.time, 'Present']);
+  else body = scope.map(s => { const a = attendance.find(x => x.studentId === s.id && x.date === date);
+    return [...cs(s), s.name, s.roll, date, a ? a.time : '', a ? 'Present' : 'Absent']; });
+  if (!body.length) { statusEl.textContent = 'Nothing to export yet.'; return; }
+  const k = v => v || '\uffff'; // unassigned students go last
+  body.sort((x, y) => (k(x[0]).localeCompare(k(y[0]), undefined, { numeric: true }) || k(x[1]).localeCompare(k(y[1]), undefined, { numeric: true }) || x[2].localeCompare(y[2]) || y[4].localeCompare(x[4])));
+  const rows = [['Class', 'Section', 'Name', 'Roll Number', 'Date', 'Time', 'Status'], ...body];
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
   const csv = '\uFEFF' + rows.map(r => r.map(q).join(',')).join('\n');
-  const fileName = all ? `attendance_all_${today()}.csv` : `attendance_${date}.csv`;
+  const slug = f && f !== '__none' ? '_' + secLabel(f).replace(/[^a-z0-9]+/gi, '') : '';
+  const fileName = all ? `attendance_all${slug}_${today()}.csv` : `attendance_${date}${slug}.csv`;
   if (window.AndroidExport) { statusEl.textContent = window.AndroidExport.saveCsv(fileName, csv); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
@@ -330,6 +382,7 @@ async function persistAll() {
   await writeQ;
   localStorage.setItem('fa_students_enc', await seal(students));
   localStorage.setItem('fa_attendance_enc', await seal(attendance));
+  localStorage.setItem('fa_sections_enc', await seal(sections));
 }
 async function submitLock() {
   if (!window.crypto || !crypto.subtle) { $('lockErr').textContent = 'Encryption is not available on this device.'; return; }
@@ -341,7 +394,7 @@ async function submitLock() {
       if (pw !== $('lockPw2').value) throw new Error('Passwords do not match.');
       const salt = crypto.getRandomValues(new Uint8Array(16));
       vaultKey = await deriveKey(pw, salt);
-      students = load('fa_students', []).map(normalize); attendance = load('fa_attendance', []); // migrate old plain data
+      students = load('fa_students', []).map(normalize); attendance = load('fa_attendance', []); sections = []; // migrate old plain data
       localStorage.setItem('fa_vault', JSON.stringify({ salt: toB64(salt), check: await seal('ok') }));
       await persistAll();
       localStorage.removeItem('fa_students'); localStorage.removeItem('fa_attendance');
@@ -357,7 +410,8 @@ async function submitLock() {
       }
       save('fa_fail', { n: 0, until: 0 });
       const rs = localStorage.getItem('fa_students_enc'), ra = localStorage.getItem('fa_attendance_enc');
-      students = rs ? (await open(rs)).map(normalize) : []; attendance = ra ? await open(ra) : [];
+      const rc = localStorage.getItem('fa_sections_enc');
+      students = rs ? (await open(rs)).map(normalize) : []; attendance = ra ? await open(ra) : []; sections = rc ? await open(rc) : [];
     }
     unlocked = true; $('lock').classList.add('hidden'); setReadyStatus(); renderLists(); startCamera();
   } catch (e) { $('lockErr').textContent = e.message; }
@@ -366,7 +420,7 @@ async function submitLock() {
 async function lockNow() {
   if (!unlocked) return;
   unlocked = false; pending = null; await writeQ;
-  vaultKey = null; students = []; attendance = [];
+  vaultKey = null; students = []; attendance = []; sections = []; closeSections();
   if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
   closeEdit(); $('editName').value = ''; $('editRoll').value = ''; $('pwModal').classList.add('hidden');
   showTab('scan'); renderLists(); setReadyStatus(); showLock();
@@ -390,9 +444,9 @@ async function changePassword() {
     try { await open(v.check); } catch (e) { vaultKey = old; err.textContent = 'Current password is wrong.'; return; }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     vaultKey = await deriveKey(nw, salt);
-    const check = await seal('ok'), s = await seal(students), a = await seal(attendance);
+    const check = await seal('ok'), s = await seal(students), a = await seal(attendance), c = await seal(sections);
     localStorage.setItem('fa_vault', JSON.stringify({ salt: toB64(salt), check }));
-    localStorage.setItem('fa_students_enc', s); localStorage.setItem('fa_attendance_enc', a);
+    localStorage.setItem('fa_students_enc', s); localStorage.setItem('fa_attendance_enc', a); localStorage.setItem('fa_sections_enc', c);
     $('pwModal').classList.add('hidden'); statusEl.textContent = 'Password changed.';
   } catch (e) { vaultKey = old; err.textContent = 'Could not change the password.'; }
 }
