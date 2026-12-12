@@ -17,13 +17,16 @@ html,body{background:var(--bg)}
 body{color:var(--text);min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 104px);background:radial-gradient(520px 320px at 90% -4%,rgb(180 255 57/.2),transparent 70%),radial-gradient(480px 300px at -10% 18%,rgb(var(--g)/.16),transparent 70%),var(--bg);background-attachment:fixed}
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;background-image:linear-gradient(rgb(var(--g)/.06) 1px,transparent 1px),linear-gradient(90deg,rgb(var(--g)/.06) 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(to bottom,#000,transparent 70%);-webkit-mask-image:linear-gradient(to bottom,#000,transparent 70%)}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
-h1{font-size:1.5rem;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+h1{font-size:1.25rem;font-weight:700;letter-spacing:-.02em;line-height:1.1}
 h1 span,.stat b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .pill{display:flex;align-items:center;gap:8px;max-width:58%;padding:8px 12px;border-radius:99px;background:var(--glass);border:1px solid var(--line);font-size:.72rem;color:var(--muted);line-height:1.25}
 .pill i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok);animation:pulse 2s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .glass{background:var(--glass);border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .hidden{display:none!important}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}.brand svg{width:40px;height:40px;flex:none;filter:drop-shadow(0 0 8px rgb(var(--g)/.45))}
+.lockLogo{display:block;width:76px;height:76px;margin:0 auto 14px;filter:drop-shadow(0 0 14px rgb(var(--g)/.5))}
+.lockcard h2,.lockcard .hint{text-align:center}
 .lens{padding:10px}
 .cam-wrap{position:relative;width:100%;aspect-ratio:4/5;border-radius:16px;overflow:hidden;background:#000}
 video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -84,7 +87,21 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2bff88"/><stop offset="1" stop-color="#b4ff39"/></linearGradient>
+  <radialGradient id="lbg" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#0f2d1c"/><stop offset="1" stop-color="#040906"/></radialGradient>
+  <symbol id="logo" viewBox="0 0 512 512">
+    <rect width="512" height="512" rx="112" fill="url(#lbg)"/>
+    <g fill="none" stroke="url(#lg)" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke-width="26" d="M96 176v-44a36 36 0 0 1 36-36h44M336 96h44a36 36 0 0 1 36 36v44M416 336v44a36 36 0 0 1-36 36h-44M176 416h-44a36 36 0 0 1-36-36v-44"/>
+      <circle stroke-width="22" cx="256" cy="222" r="62"/>
+      <path stroke-width="22" d="M160 364c14-58 52-86 96-86s82 28 96 86"/>
+    </g>
+    <rect x="120" y="224" width="272" height="32" rx="6" fill="#2bff88" opacity=".14"/>
+    <rect x="120" y="244" width="272" height="12" rx="6" fill="url(#lg)"/>
+  </symbol></defs></svg>
 <div id="lock" class="lock"><div class="glass lockcard">
+  <svg class="lockLogo" aria-label="Face Attendance logo"><use href="#logo"/></svg>
   <h2 id="lockTitle">App locked</h2>
   <p class="hint" id="lockHint"></p>
   <input type="password" id="lockPw" placeholder="Password" autocomplete="off" />
@@ -93,7 +110,7 @@ nav{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0
   <button class="btn" id="lockBtn" onclick="submitLock()">Unlock</button>
   <button class="link" id="resetBtn" onclick="resetApp()">Forgot password? Erase all app data</button>
 </div></div>
-<header><h1>Face <span>Attendance</span></h1><div class="pill"><i></i><span id="status">Loading face models...</span></div></header>
+<header><div class="brand"><svg aria-label="Face Attendance logo"><use href="#logo"/></svg><h1>Face <span>Attendance</span></h1></div><div class="pill"><i></i><span id="status">Loading face models...</span></div></header>
 
 <div id="camCard" class="glass lens">
   <div class="cam-wrap" id="camWrap">
