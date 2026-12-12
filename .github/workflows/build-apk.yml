@@ -30,6 +30,8 @@ jobs:
           sed -i 's|<application|<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="com.google.android.tts" /><package android:name="com.samsung.SMT" /></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA" \/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
+          cp -r android-icons/. android/app/src/main/res/
+          sed -i 's|@drawable/splash|@color/ic_launcher_background|' android/app/src/main/res/values/styles.xml
           cp MainActivity.java android/app/src/main/java/com/student/faceattendance/MainActivity.java
           npx cap sync android
 
